@@ -128,6 +128,7 @@ void Parser::parse(uint8_t *buf, int bufSize, uint8_t *format){
   // Color palette data
   uint8_t* paletteStart = nullptr;
   uint32_t palColNum = 0;
+  bool paletteHasAlpha = false;
 
   if(infoHeader){
     // Compression type
@@ -186,6 +187,21 @@ void Parser::parse(uint8_t *buf, int bufSize, uint8_t *format){
   // Skip to the image data (there may be other chunks between, but they are optional)
   E(ptr - data > imgdOffset, "image data overlaps with another structure");
   ptr = data + imgdOffset;
+
+  // The fourth byte of each BGRA palette entry is reserved and normally
+  // zero. Real BMP writers leave it zero across the whole palette even when
+  // the image contains no transparency, so only honor it as an alpha value
+  // when at least one entry actually carries a non-zero byte; a fully-zero
+  // reserved column keeps meaning "fully opaque".
+  if(palColNum && paletteStart){
+    for(uint32_t c = 0; c < palColNum; c++){
+      if(get<uint8_t>(paletteStart + (c << 2) + 3)){
+        paletteHasAlpha = true;
+        break;
+      }
+    }
+    if(status == Status::ERROR) return;
+  }
 
   // Start parsing image data
   setOp("image data");
@@ -251,11 +267,11 @@ void Parser::parse(uint8_t *buf, int bufSize, uint8_t *format){
                 green = get<uint8_t>(entry + 1);
                 red = get<uint8_t>(entry + 2);
                 if(status == Status::ERROR) return;
+                alpha = paletteHasAlpha ? get<uint8_t>(entry + 3) : 255;
               }else{
                 red = green = blue = cval ? 255 : 0;
               }
 
-              alpha = 255;
               colOffset = (colOffset + 1) & 7;
               break;
 
@@ -269,11 +285,11 @@ void Parser::parse(uint8_t *buf, int bufSize, uint8_t *format){
                 green = get<uint8_t>(entry + 1);
                 red = get<uint8_t>(entry + 2);
                 if(status == Status::ERROR) return;
+                alpha = paletteHasAlpha ? get<uint8_t>(entry + 3) : 255;
               }else{
                 red = green = blue = cval << 4;
               }
 
-              alpha = 255;
               colOffset = (colOffset + 4) & 7;
               break;
 
@@ -286,11 +302,10 @@ void Parser::parse(uint8_t *buf, int bufSize, uint8_t *format){
                 green = get<uint8_t>(entry + 1);
                 red = get<uint8_t>(entry + 2);
                 if(status == Status::ERROR) return;
+                alpha = paletteHasAlpha ? get<uint8_t>(entry + 3) : 255;
               }else{
                 red = green = blue = cval;
               }
-
-              alpha = 255;
               break;
 
             case 16:
